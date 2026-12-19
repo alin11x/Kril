@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hors ligne — KriL Maroc</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: system-ui, -apple-system, sans-serif;
+        background: #071520;
+        color: #f7fafc;
+      }
+      .card {
+        max-width: 420px;
+        width: 100%;
+        padding: 28px;
+        border-radius: 24px;
+        background: rgba(16, 44, 64, 0.9);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        text-align: center;
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 6px;
+        background: #dbff00;
+        color: #102c40;
+        font-weight: 700;
+        font-size: 12px;
+        margin-bottom: 14px;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 22px;
+      }
+      p {
+        margin: 0 0 20px;
+        font-size: 14px;
+        line-height: 1.5;
+        color: rgba(247, 250, 252, 0.8);
+      }
+      button {
+        padding: 12px 20px;
+        border-radius: 14px;
+        border: none;
+        background: #dbff00;
+        color: #102c40;
+        font-weight: 700;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="badge">Li 3andek ynf3 ghirek</div>
+      <h1>Connexion Internet indisponible</h1>
+      <p>
+        Vous êtes actuellement hors ligne. Vérifiez votre connexion pour actualiser le catalogue KriL et vos réservations.
+      </p>
+      <button type="button" onclick="window.location.reload()">Réessayer</button>
+    </main>
+  </body>
+</html>

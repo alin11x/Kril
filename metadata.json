@@ -1,0 +1,6 @@
+{
+  "name": "KriL — Mat Chrich, KriL!",
+  "description": "Moroccan peer-to-peer equipment rental marketplace and manager dashboard in MAD.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

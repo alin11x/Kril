@@ -1,0 +1,486 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated KriL member profile, optional private WhatsApp phone, verification badge, ban state, notification preferences, and role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["user", "admin", "founder"] },
+        "isVerified": { "type": "boolean" },
+        "verificationStatus": { "type": "string", "enum": ["none", "pending", "verified", "rejected"] },
+        "isBanned": { "type": "boolean" },
+        "banReason": { "type": "string", "maxLength": 500 },
+        "blockedUids": { "type": "array" },
+        "notificationPrefs": { "type": "object" },
+        "seed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "city", "role"]
+    },
+    "City": {
+      "title": "City",
+      "description": "Dynamic Moroccan city available across filters, listings, and bookings.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name"]
+    },
+    "EquipmentItem": {
+      "title": "EquipmentItem",
+      "description": "Peer-to-peer rental equipment listing in MAD with cover thumbnail and metadata.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "titleDarija": { "type": "string", "maxLength": 160 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Photography equipment",
+            "DIY and construction tools",
+            "Electronics",
+            "Camping equipment",
+            "Event equipment"
+          ]
+        },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "dailyPriceMad": { "type": "number" },
+        "cautionMad": { "type": "number" },
+        "availableUnits": { "type": "integer" },
+        "condition": { "type": "string", "maxLength": 64 },
+        "conditionDarija": { "type": "string", "maxLength": 64 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "ownerVerified": { "type": "boolean" },
+        "description": { "type": "string", "maxLength": 3000 },
+        "descriptionDarija": { "type": "string", "maxLength": 3000 },
+        "specs": { "type": "array" },
+        "specsDarija": { "type": "array" },
+        "imageUrl": { "type": "string", "maxLength": 450000 },
+        "imageUrls": { "type": "array" },
+        "coverThumb": { "type": "string", "maxLength": 65000 },
+        "photoCount": { "type": "integer" },
+        "isPaused": { "type": "boolean" },
+        "averageRating": { "type": "number" },
+        "reviewCount": { "type": "integer" },
+        "viewCount": { "type": "integer" },
+        "seed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "category",
+        "city",
+        "dailyPriceMad",
+        "cautionMad",
+        "availableUnits",
+        "ownerId",
+        "ownerName"
+      ]
+    },
+    "ListingPhoto": {
+      "title": "ListingPhoto",
+      "description": "Compressed JPEG/WebP listing photo stored in equipment/{equipmentId}/photos/{photoId} (Spark tier replacement for Storage).",
+      "type": "object",
+      "properties": {
+        "equipmentId": { "type": "string", "maxLength": 128 },
+        "dataUrl": { "type": "string", "maxLength": 450000 },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "sizeBytes": { "type": "integer" },
+        "order": { "type": "integer" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["equipmentId", "dataUrl", "order", "createdBy"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Rental request with date range, duration discount, caution tracking, and payment state.",
+      "type": "object",
+      "properties": {
+        "referenceCode": { "type": "string", "maxLength": 32 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "ownerIds": { "type": "array" },
+        "ownerPhone": { "type": "string", "maxLength": 32 },
+        "fullName": { "type": "string", "minLength": 3, "maxLength": 120 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "city": { "type": "string", "maxLength": 80 },
+        "startDate": { "type": "string", "maxLength": 16 },
+        "endDate": { "type": "string", "maxLength": 16 },
+        "rentalDays": { "type": "integer" },
+        "items": { "type": "array" },
+        "rawSubtotalMad": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "discountMad": { "type": "number" },
+        "rentalSubtotalMad": { "type": "number" },
+        "totalCautionMad": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "En attente",
+            "Confirmée",
+            "En cours (remise faite)",
+            "Remise",
+            "À vérifier",
+            "Terminée",
+            "Refusée",
+            "Annulée"
+          ]
+        },
+        "statusHistory": { "type": "array" },
+        "cautionStatus": {
+          "type": "string",
+          "enum": [
+            "non_perçue",
+            "perçue",
+            "restituée",
+            "retenue",
+            "en_attente",
+            "recue",
+            "restituee",
+            "retenue_partielle"
+          ]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["cash", "demo_card", "cash_on_handoff", "cmi", "payzone"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["unpaid", "paid_demo", "refunded_demo", "pending", "authorized", "paid", "refunded"]
+        },
+        "paymentProvider": { "type": "string", "maxLength": 64 },
+        "paymentLast4": { "type": "string", "maxLength": 4 },
+        "ownerConfirmedAt": { "type": "string", "format": "date-time" },
+        "cancelledBy": { "type": "string", "maxLength": 128 },
+        "cancelReason": { "type": "string", "maxLength": 500 },
+        "seed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "customerUid",
+        "fullName",
+        "phone",
+        "city",
+        "startDate",
+        "rentalDays",
+        "items",
+        "rentalSubtotalMad",
+        "totalCautionMad",
+        "status"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Booking-scoped participant message in chats/{bookingId}/messages/{messageId}.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "senderUid": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "seed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "senderUid", "senderName", "text"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Verified renter review for an equipment item and owner after a completed booking (editable 24h).",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "equipmentId": { "type": "string", "maxLength": 128 },
+        "equipmentTitle": { "type": "string", "maxLength": 160 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "authorUid": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "authorCity": { "type": "string", "maxLength": 80 },
+        "itemRating": { "type": "integer" },
+        "ownerRating": { "type": "integer" },
+        "comment": { "type": "string", "maxLength": 1200 },
+        "seed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "equipmentId", "ownerId", "authorUid", "authorName", "itemRating", "ownerRating"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app notification sent on booking, message, dispute, and KYC status changes.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "maxLength": 64 },
+        "titleFr": { "type": "string", "maxLength": 200 },
+        "titleDarija": { "type": "string", "maxLength": 200 },
+        "bodyFr": { "type": "string", "maxLength": 500 },
+        "bodyDarija": { "type": "string", "maxLength": 500 },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "targetView": { "type": "string", "maxLength": 64 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "type", "titleFr", "titleDarija", "bodyFr", "bodyDarija", "read"]
+    },
+    "VerificationRequest": {
+      "title": "VerificationRequest",
+      "description": "Restricted legacy CIN verification payload readable only by admins, founders, or submitting user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 80 },
+        "cinNumber": { "type": "string", "maxLength": 32 },
+        "cinPhotoUrl": { "type": "string", "maxLength": 450000 },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["uid", "displayName", "cinNumber", "cinPhotoUrl", "status"]
+    },
+    "KycRequest": {
+      "title": "KycRequest",
+      "description": "Lightweight KYC verification request (CIN last 4 digits + compressed selfie <= 60 KB).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "maxLength": 80 },
+        "cinLast4": { "type": "string", "minLength": 4, "maxLength": 4 },
+        "selfieUrl": { "type": "string", "maxLength": 120000 },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "reviewedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["uid", "displayName", "cinLast4", "selfieUrl", "status"]
+    },
+    "VerifiedOwner": {
+      "title": "VerifiedOwner",
+      "description": "Public non-PII verified badge lookup written strictly by admins or founders.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "verified": { "type": "boolean" },
+        "verifiedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "verified"]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "Per-user saved favorite equipment reference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "equipmentId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["equipmentId"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Abuse or policy violation report against a listing, user, or review.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string", "maxLength": 128 },
+        "targetType": { "type": "string", "enum": ["listing", "user", "review"] },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 1000 },
+        "details": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "resolutionNote": { "type": "string", "maxLength": 500 },
+        "seed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "targetType", "targetId", "reason", "status"]
+    },
+    "Dispute": {
+      "title": "Dispute",
+      "description": "Booking dispute opened by renter or owner for admin mediation.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "openedByUid": { "type": "string", "maxLength": 128 },
+        "participantUids": { "type": "array" },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "details": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "under_review", "resolved_renter", "resolved_owner", "closed"] },
+        "resolutionNote": { "type": "string", "maxLength": 500 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "seed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "openedByUid", "reason", "status"]
+    },
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "Support message submitted from the Contact page.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["new", "read", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "subject", "message", "status"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit log entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 120 },
+        "targetCollection": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "targetCollection", "targetId", "summary"]
+    },
+    "AiUsage": {
+      "title": "AiUsage",
+      "description": "Daily Assistant KriL usage counter per user ({uid}_{YYYYMMDD}, max 40/day).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "maxLength": 16 },
+        "count": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "dateKey", "count"]
+    },
+    "AiFeedback": {
+      "title": "AiFeedback",
+      "description": "User thumbs up/down feedback on Assistant KriL responses.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "messageId": { "type": "string", "maxLength": 128 },
+        "rating": { "type": "string", "enum": ["up", "down"] },
+        "comment": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "messageId", "rating"]
+    },
+    "DemoMeta": {
+      "title": "DemoMeta",
+      "description": "Idempotent demo seed sentinel document.",
+      "type": "object",
+      "properties": {
+        "seededAt": { "type": "string", "format": "date-time" },
+        "version": { "type": "integer" },
+        "listingCount": { "type": "integer" },
+        "bookingCount": { "type": "integer" }
+      },
+      "required": ["version"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Member profiles, private WhatsApp phone, verification status, ban state, and RBAC roles."
+    },
+    "/users/{userId}/favorites/{equipmentId}": {
+      "schema": { "$ref": "#/entities/Favorite" },
+      "description": "Legacy nested favorite equipment IDs."
+    },
+    "/favorites/{favoriteId}": {
+      "schema": { "$ref": "#/entities/Favorite" },
+      "description": "Root per-user favorites keyed by {uid}_{equipmentId}."
+    },
+    "/cities/{cityId}": {
+      "schema": { "$ref": "#/entities/City" },
+      "description": "Dynamic list of Moroccan cities."
+    },
+    "/equipment/{equipmentId}": {
+      "schema": { "$ref": "#/entities/EquipmentItem" },
+      "description": "Peer-to-peer rental catalog."
+    },
+    "/equipment/{equipmentId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/ListingPhoto" },
+      "description": "Compressed listing photos stored under equipment subcollection."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Rental bookings, date ranges, duration discounts, caution tracking, and payment state."
+    },
+    "/chats/{bookingId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Booking-scoped real-time messages between renter and owner."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "One review per completed booking per author."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "In-app notifications per recipient UID."
+    },
+    "/verifications/{userId}": {
+      "schema": { "$ref": "#/entities/VerificationRequest" },
+      "description": "Legacy CIN verification requests."
+    },
+    "/kycRequests/{userId}": {
+      "schema": { "$ref": "#/entities/KycRequest" },
+      "description": "Lightweight KYC requests (CIN last 4 digits + compressed selfie)."
+    },
+    "/verifiedOwners/{userId}": {
+      "schema": { "$ref": "#/entities/VerifiedOwner" },
+      "description": "Public non-PII verified badge indicator."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Moderation reports submitted by users."
+    },
+    "/disputes/{disputeId}": {
+      "schema": { "$ref": "#/entities/Dispute" },
+      "description": "Booking disputes reviewed by admins."
+    },
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Public contact form submissions."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable admin action audit trail."
+    },
+    "/aiUsage/{usageId}": {
+      "schema": { "$ref": "#/entities/AiUsage" },
+      "description": "Daily Assistant KriL usage cap records keyed by {uid}_{YYYYMMDD}."
+    },
+    "/aiFeedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/AiFeedback" },
+      "description": "Thumbs up/down feedback on Assistant KriL responses."
+    },
+    "/meta/{docId}": {
+      "schema": { "$ref": "#/entities/DemoMeta" },
+      "description": "Demo seed metadata sentinel documents."
+    }
+  }
+}
