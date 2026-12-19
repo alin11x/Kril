@@ -1,0 +1,726 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function userRole() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : 'user';
+    }
+
+    // =========================================================================
+    // BOOTSTRAP FOUNDER ALLOWLIST — EDIT BEFORE DEPLOYING FIRESTORE RULES
+    // Replace 'REPLACE_WITH_FOUNDER_EMAIL' with your verified founder e-mail
+    // (must match VITE_FOUNDER_EMAILS). Allows ONLY that verified user to
+    // bootstrap their own users/{uid} document with role == 'founder'.
+    // =========================================================================
+    function isBootstrapFounder() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['REPLACE_WITH_FOUNDER_EMAIL'];
+    }
+
+    function isFounder() {
+      return isSignedIn() && userRole() == 'founder';
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (userRole() == 'admin' || userRole() == 'founder');
+    }
+
+    // Renters must have an approved identity document (CIN, driving licence or student card).
+    function isIdentityVerified() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isVerified', false) == true;
+    }
+
+    function isNotBanned() {
+      return isSignedIn() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isBanned', false) == false
+      );
+    }
+
+    function isValidCategory(category) {
+      return category in [
+        'Photography equipment',
+        'DIY and construction tools',
+        'Electronics',
+        'Camping equipment',
+        'Event equipment'
+      ];
+    }
+
+    function isValidBookingStatus(status) {
+      return status in [
+        'En attente',
+        'Confirmée',
+        'En cours (remise faite)',
+        'Remise',
+        'À vérifier',
+        'Terminée',
+        'Refusée',
+        'Annulée'
+      ];
+    }
+
+    function isValidCautionStatus(cautionStatus) {
+      return cautionStatus in [
+        'non_perçue',
+        'perçue',
+        'restituée',
+        'retenue',
+        'en_attente',
+        'recue',
+        'restituee',
+        'retenue_partielle'
+      ];
+    }
+
+    function isValidPaymentMethod(method) {
+      return method in ['cash', 'demo_card', 'cash_on_handoff', 'cmi', 'payzone', 'card', 'bank_transfer', 'cash_agency'];
+    }
+
+    function isValidPaymentStatus(paymentStatus) {
+      return paymentStatus in [
+        'unpaid',
+        'paid_demo',
+        'refunded_demo',
+        'pending',
+        'authorized',
+        'paid',
+        'refunded'
+      ];
+    }
+
+    function isBookingParticipant(data) {
+      return isSignedIn() && (
+        data.customerUid == request.auth.uid
+        || data.userId == request.auth.uid
+        || (data.ownerIds is list && data.ownerIds.size() <= 20 && request.auth.uid in data.ownerIds)
+      );
+    }
+
+    function isValidEquipmentPayload(data) {
+      return data.title is string
+        && data.title.size() >= 3
+        && data.title.size() <= 160
+        && isValidCategory(data.category)
+        && data.city is string
+        && data.city.size() >= 2
+        && data.city.size() <= 80
+        && data.dailyPriceMad is number
+        && data.dailyPriceMad >= 1
+        && data.dailyPriceMad <= 100000
+        && data.cautionMad is number
+        && data.cautionMad >= 0
+        && data.cautionMad <= 500000
+        && data.availableUnits is int
+        && data.availableUnits >= 0
+        && data.availableUnits <= 1000
+        && (!('imageUrls' in data) || (data.imageUrls is list && data.imageUrls.size() <= 6))
+        && (!('coverThumb' in data) || (data.coverThumb is string && data.coverThumb.size() <= 65000))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 3000));
+    }
+
+    // Startup connection check document (read-only single doc get)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Users collection (PII isolated to owner + Admin/Founder)
+    match /users/{userId} {
+      allow get: if isSignedIn() && (request.auth.uid == userId || isAdmin() || isFounder());
+      allow list: if isAdmin() || isFounder();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && incoming().uid == userId
+        && (
+          incoming().role == 'user'
+          || (incoming().role == 'founder' && isBootstrapFounder())
+        )
+        && incoming().displayName is string
+        && incoming().displayName.size() >= 1
+        && incoming().displayName.size() <= 100
+        && incoming().email is string
+        && incoming().email.size() <= 160
+        && incoming().city is string
+        && incoming().city.size() <= 80
+        && (!('isVerified' in incoming()) || incoming().isVerified == false)
+        && (!('isBanned' in incoming()) || incoming().isBanned == false);
+
+      allow update: if (
+        isSignedIn()
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'city',
+          'email',
+          'phone',
+          'verificationStatus',
+          'blockedUids',
+          'notificationPrefs',
+          'updatedAt'
+        ])
+        && (!('displayName' in incoming()) || (incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 100))
+        && (!('city' in incoming()) || (incoming().city is string && incoming().city.size() >= 1 && incoming().city.size() <= 80))
+        && (!('verificationStatus' in incoming())
+          || incoming().verificationStatus == existing().get('verificationStatus', 'none')
+          || incoming().verificationStatus == 'pending')
+        && (!('phone' in incoming()) || (incoming().phone is string && incoming().phone.size() <= 32))
+        && (!('blockedUids' in incoming()) || (incoming().blockedUids is list && incoming().blockedUids.size() <= 100))
+      ) || (
+        isBootstrapFounder()
+        && request.auth.uid == userId
+        && existing().role == 'user'
+        && incoming().role == 'founder'
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+      ) || (
+        (isAdmin() || isFounder())
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'isVerified',
+          'verificationStatus',
+          'isBanned',
+          'banReason',
+          'updatedAt'
+        ])
+        && (!('isVerified' in incoming()) || incoming().isVerified is bool)
+        && (!('isBanned' in incoming()) || incoming().isBanned is bool)
+        && (!('banReason' in incoming()) || (incoming().banReason is string && incoming().banReason.size() <= 500))
+        && (!('verificationStatus' in incoming()) || incoming().verificationStatus in ['none', 'pending', 'verified', 'rejected'])
+      ) || (
+        isFounder()
+        && request.auth.uid != userId
+        && existing().role != 'founder'
+        && incoming().uid == existing().uid
+        && incoming().role in ['user', 'admin']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+      );
+
+      allow delete: if (isSignedIn() && request.auth.uid == userId)
+        || (isFounder() && request.auth.uid != userId && existing().role != 'founder');
+
+      match /favorites/{equipmentId} {
+        allow read, write: if isSignedIn() && request.auth.uid == userId && isValidId(equipmentId);
+      }
+    }
+
+    // Root favorites collection keyed by {uid}_{equipmentId}
+    match /favorites/{favoriteId} {
+      allow get: if isSignedIn()
+        && isValidId(favoriteId)
+        && favoriteId.matches('^' + request.auth.uid + '_.*');
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(favoriteId)
+        && incoming().userId == request.auth.uid
+        && incoming().equipmentId is string
+        && incoming().equipmentId.size() >= 1
+        && incoming().equipmentId.size() <= 128
+        && favoriteId == (request.auth.uid + '_' + incoming().equipmentId);
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // Dynamic Moroccan cities
+    match /cities/{cityId} {
+      allow read: if true;
+      allow create: if isSignedIn()
+        && isValidId(cityId)
+        && incoming().name is string
+        && incoming().name.size() >= 2
+        && incoming().name.size() <= 64;
+      allow update, delete: if isAdmin() || isFounder();
+    }
+
+    // Peer-to-peer equipment catalog
+    match /equipment/{equipmentId} {
+      allow read: if true;
+
+      allow create: if isNotBanned()
+        && isValidId(equipmentId)
+        && (incoming().ownerId == request.auth.uid || isAdmin() || isFounder())
+        && isValidEquipmentPayload(incoming());
+
+      allow update: if isAdmin()
+        || isFounder()
+        || (
+          isNotBanned()
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && isValidEquipmentPayload(incoming())
+        )
+        || (
+          isNotBanned()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['availableUnits', 'updatedAt'])
+          && incoming().availableUnits is int
+          && incoming().availableUnits >= 0
+          && incoming().availableUnits < existing().availableUnits
+        )
+        || (
+          isSignedIn()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['averageRating', 'reviewCount', 'updatedAt'])
+          && incoming().averageRating is number
+          && incoming().averageRating >= 0
+          && incoming().averageRating <= 5
+          && incoming().reviewCount is int
+          && incoming().reviewCount >= 0
+        )
+        || (
+          incoming().diff(existing()).affectedKeys().hasOnly(['viewCount'])
+          && incoming().viewCount is int
+          && incoming().viewCount == existing().get('viewCount', 0) + 1
+        );
+
+      allow delete: if isAdmin()
+        || isFounder()
+        || (isSignedIn() && existing().ownerId == request.auth.uid);
+
+      // Listing photos subcollection (max 5 photos/listing, compressed <= 250KB JPEG -> <= 450k base64 chars)
+      match /photos/{photoId} {
+        allow read: if true;
+        allow create, update: if isSignedIn()
+          && isValidId(photoId)
+          && incoming().equipmentId == equipmentId
+          && incoming().dataUrl is string
+          && incoming().dataUrl.size() >= 20
+          && incoming().dataUrl.size() <= 450000
+          && incoming().order is int
+          && incoming().order >= 0
+          && incoming().order < 5
+          && (
+            isAdmin()
+            || isFounder()
+            || (
+              exists(/databases/$(database)/documents/equipment/$(equipmentId))
+              && get(/databases/$(database)/documents/equipment/$(equipmentId)).data.ownerId == request.auth.uid
+            )
+          );
+        allow delete: if isAdmin()
+          || isFounder()
+          || (
+            isSignedIn()
+            && exists(/databases/$(database)/documents/equipment/$(equipmentId))
+            && get(/databases/$(database)/documents/equipment/$(equipmentId)).data.ownerId == request.auth.uid
+          );
+      }
+    }
+
+    // Rental bookings
+    match /bookings/{bookingId} {
+      allow read: if isAdmin()
+        || isFounder()
+        || isBookingParticipant(existing());
+
+      allow create: if isNotBanned()
+        && (isAdmin() || isFounder() || isIdentityVerified())
+        && isValidId(bookingId)
+        && incoming().customerUid == request.auth.uid
+        && incoming().status == 'En attente'
+        && incoming().fullName is string
+        && incoming().fullName.size() >= 3
+        && incoming().fullName.size() <= 120
+        && incoming().phone is string
+        && incoming().phone.size() >= 8
+        && incoming().phone.size() <= 32
+        && incoming().city is string
+        && incoming().city.size() >= 2
+        && incoming().city.size() <= 80
+        && incoming().startDate is string
+        && incoming().startDate.size() <= 16
+        && incoming().rentalDays is int
+        && incoming().rentalDays >= 1
+        && incoming().rentalDays <= 90
+        && incoming().items is list
+        && incoming().items.size() > 0
+        && incoming().items.size() <= 20
+        && (!('cautionStatus' in incoming()) || isValidCautionStatus(incoming().cautionStatus))
+        && (!('paymentMethod' in incoming()) || isValidPaymentMethod(incoming().paymentMethod))
+        && (!('paymentStatus' in incoming()) || isValidPaymentStatus(incoming().paymentStatus));
+
+      // Demo seeding only: admin/founder may create bookings flagged seed == true for fake customers
+      allow create: if (isAdmin() || isFounder())
+        && isValidId(bookingId)
+        && incoming().seed == true
+        && isValidBookingStatus(incoming().status)
+        && incoming().items is list
+        && incoming().items.size() > 0
+        && incoming().items.size() <= 20;
+
+      allow update: if (
+        (isAdmin() || isFounder())
+        && isValidBookingStatus(incoming().status)
+        && (!('cautionStatus' in incoming()) || isValidCautionStatus(incoming().cautionStatus))
+        && (!('paymentStatus' in incoming()) || isValidPaymentStatus(incoming().paymentStatus))
+      ) || (
+        isBookingParticipant(existing())
+        && incoming().customerUid == existing().customerUid
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status',
+          'ownerPhone',
+          'paymentStatus',
+          'cautionStatus',
+          'statusHistory',
+          'ownerConfirmedAt',
+          'cancelledBy',
+          'cancelReason',
+          'updatedAt'
+        ])
+        && isValidBookingStatus(incoming().status)
+        && (!('paymentStatus' in incoming()) || isValidPaymentStatus(incoming().paymentStatus))
+        && (!('cautionStatus' in incoming()) || isValidCautionStatus(incoming().cautionStatus))
+        && (!('ownerPhone' in incoming()) || (incoming().ownerPhone is string && incoming().ownerPhone.size() <= 32))
+        && (!('cancelReason' in incoming()) || (incoming().cancelReason is string && incoming().cancelReason.size() <= 500))
+      );
+
+      allow delete: if isAdmin() || isFounder();
+    }
+
+    // Booking chat subcollection (Master Gate checks parent booking participation)
+    match /chats/{bookingId}/messages/{messageId} {
+      function isChatParticipant() {
+        return isSignedIn()
+          && exists(/databases/$(database)/documents/bookings/$(bookingId))
+          && isBookingParticipant(get(/databases/$(database)/documents/bookings/$(bookingId)).data);
+      }
+
+      allow read: if isAdmin() || isFounder() || isChatParticipant();
+      allow create: if isNotBanned()
+        && isValidId(messageId)
+        && (isAdmin() || isFounder() || isChatParticipant())
+        && incoming().bookingId == bookingId
+        && incoming().senderUid == request.auth.uid
+        && incoming().senderName is string
+        && incoming().senderName.size() >= 1
+        && incoming().senderName.size() <= 120
+        && incoming().text is string
+        && incoming().text.size() >= 1
+        && incoming().text.size() <= 2000;
+      // Demo seeding only: admin/founder may create messages flagged seed == true on behalf of seeded users
+      allow create: if (isAdmin() || isFounder())
+        && isValidId(messageId)
+        && incoming().seed == true
+        && incoming().bookingId == bookingId
+        && incoming().senderName is string
+        && incoming().text is string
+        && incoming().text.size() >= 1
+        && incoming().text.size() <= 2000;
+      allow update, delete: if isAdmin() || isFounder();
+    }
+
+    // Verified reviews (1 per completed booking per author; 24h edit window)
+    match /reviews/{reviewId} {
+      allow read: if true;
+
+      allow create: if isNotBanned()
+        && isValidId(reviewId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().bookingId is string
+        && incoming().bookingId.size() <= 128
+        && reviewId == (incoming().bookingId + '_' + request.auth.uid)
+        && !exists(/databases/$(database)/documents/reviews/$(reviewId))
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.customerUid == request.auth.uid
+        && get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.status == 'Terminée'
+        && incoming().itemRating is int
+        && incoming().itemRating >= 1
+        && incoming().itemRating <= 5
+        && incoming().ownerRating is int
+        && incoming().ownerRating >= 1
+        && incoming().ownerRating <= 5
+        && incoming().comment is string
+        && incoming().comment.size() <= 1200;
+
+      // Demo seeding only: admin/founder may create reviews flagged seed == true
+      allow create: if (isAdmin() || isFounder())
+        && isValidId(reviewId)
+        && incoming().seed == true
+        && incoming().itemRating is int
+        && incoming().itemRating >= 1
+        && incoming().itemRating <= 5
+        && incoming().ownerRating is int
+        && incoming().ownerRating >= 1
+        && incoming().ownerRating <= 5
+        && incoming().comment is string
+        && incoming().comment.size() <= 1200;
+
+      allow update: if isAdmin() || isFounder() || (
+        isSignedIn()
+        && existing().authorUid == request.auth.uid
+        && incoming().authorUid == existing().authorUid
+        && incoming().bookingId == existing().bookingId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['itemRating', 'ownerRating', 'comment', 'updatedAt'])
+        && incoming().itemRating is int
+        && incoming().itemRating >= 1
+        && incoming().itemRating <= 5
+        && incoming().ownerRating is int
+        && incoming().ownerRating >= 1
+        && incoming().ownerRating <= 5
+        && incoming().comment is string
+        && incoming().comment.size() <= 1200
+        && existing().createdAt is timestamp
+        && request.time < existing().createdAt + duration.value(24, 'h')
+      );
+
+      allow delete: if isAdmin() || isFounder();
+    }
+
+    // In-app notifications
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && (existing().recipientUid == request.auth.uid || isAdmin() || isFounder());
+
+      allow create: if isSignedIn()
+        && isValidId(notificationId)
+        && incoming().recipientUid is string
+        && incoming().recipientUid.size() >= 1
+        && incoming().recipientUid.size() <= 128
+        && incoming().read == false
+        && incoming().titleFr is string
+        && incoming().titleFr.size() <= 200
+        && incoming().titleDarija is string
+        && incoming().titleDarija.size() <= 200
+        && incoming().bodyFr is string
+        && incoming().bodyFr.size() <= 500
+        && incoming().bodyDarija is string
+        && incoming().bodyDarija.size() <= 500;
+
+      allow update: if isSignedIn()
+        && (existing().recipientUid == request.auth.uid || isAdmin() || isFounder())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+        && incoming().read is bool;
+
+      allow delete: if isSignedIn() && (existing().recipientUid == request.auth.uid || isAdmin() || isFounder());
+    }
+
+    // Legacy CIN identity verification collection
+    match /verifications/{userId} {
+      allow get: if isAdmin() || isFounder() || (isSignedIn() && request.auth.uid == userId);
+      allow list: if isAdmin() || isFounder();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && incoming().uid == userId
+        && incoming().status == 'pending'
+        && incoming().cinNumber is string
+        && incoming().cinNumber.size() >= 4
+        && incoming().cinNumber.size() <= 32
+        && incoming().cinPhotoUrl is string
+        && incoming().cinPhotoUrl.size() >= 10
+        && incoming().cinPhotoUrl.size() <= 450000;
+
+      allow update: if (
+        isSignedIn()
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().status == 'pending'
+      ) || (
+        (isAdmin() || isFounder())
+        && incoming().uid == existing().uid
+        && incoming().status in ['pending', 'verified', 'rejected']
+      );
+
+      allow delete: if isAdmin() || isFounder();
+    }
+
+    // Lightweight KYC verification (CIN last 4 + selfie <= 60 KB)
+    match /kycRequests/{userId} {
+      allow get: if isAdmin() || isFounder() || (isSignedIn() && request.auth.uid == userId);
+      allow list: if isAdmin() || isFounder();
+
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && incoming().uid == userId
+        && incoming().status == 'pending'
+        && incoming().cinLast4 is string
+        && incoming().cinLast4.matches('^[a-zA-Z0-9]{4}$')
+        && incoming().selfieUrl is string
+        && incoming().selfieUrl.size() >= 20
+        && incoming().selfieUrl.size() <= 120000;
+
+      allow update: if (
+        isSignedIn()
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().status == 'pending'
+        && incoming().cinLast4 is string
+        && incoming().cinLast4.matches('^[a-zA-Z0-9]{4}$')
+        && incoming().selfieUrl is string
+        && incoming().selfieUrl.size() <= 120000
+      ) || (
+        (isAdmin() || isFounder())
+        && incoming().uid == existing().uid
+        && incoming().status in ['pending', 'verified', 'rejected']
+      );
+
+      allow delete: if isAdmin() || isFounder();
+    }
+
+    // Public non-PII verified owner badge lookup
+    match /verifiedOwners/{userId} {
+      allow read: if true;
+      allow write: if isAdmin() || isFounder();
+    }
+
+    // Abuse reports
+    match /reports/{reportId} {
+      allow create: if isNotBanned()
+        && isValidId(reportId)
+        && incoming().reporterUid == request.auth.uid
+        && incoming().targetType in ['listing', 'user', 'review']
+        && incoming().targetId is string
+        && incoming().targetId.size() >= 1
+        && incoming().targetId.size() <= 128
+        && incoming().reason is string
+        && incoming().reason.size() >= 3
+        && incoming().reason.size() <= 1000
+        && incoming().status == 'open';
+
+      // Demo seeding only
+      allow create: if (isAdmin() || isFounder())
+        && isValidId(reportId)
+        && incoming().seed == true
+        && incoming().targetType in ['listing', 'user', 'review']
+        && incoming().reason is string
+        && incoming().reason.size() <= 1000;
+
+      allow get: if isAdmin() || isFounder() || (isSignedIn() && existing().reporterUid == request.auth.uid);
+      allow list: if isAdmin() || isFounder() || (isSignedIn() && existing().reporterUid == request.auth.uid);
+      allow update, delete: if isAdmin() || isFounder();
+    }
+
+    // Booking disputes
+    match /disputes/{disputeId} {
+      allow create: if isNotBanned()
+        && isValidId(disputeId)
+        && incoming().openedByUid == request.auth.uid
+        && incoming().bookingId is string
+        && incoming().bookingId.size() <= 128
+        && exists(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+        && isBookingParticipant(get(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data)
+        && incoming().reason is string
+        && incoming().reason.size() >= 3
+        && incoming().reason.size() <= 500
+        && incoming().status == 'open';
+
+      // Demo seeding only
+      allow create: if (isAdmin() || isFounder())
+        && isValidId(disputeId)
+        && incoming().seed == true
+        && incoming().reason is string
+        && incoming().reason.size() <= 500
+        && incoming().bookingId is string;
+
+      allow read: if isAdmin() || isFounder() || (
+        isSignedIn() && (
+          existing().openedByUid == request.auth.uid
+          || (existing().participantUids is list && request.auth.uid in existing().participantUids)
+        )
+      );
+      allow update, delete: if isAdmin() || isFounder();
+    }
+
+    // Public contact form messages
+    match /contactMessages/{messageId} {
+      allow create: if isValidId(messageId)
+        && incoming().name is string
+        && incoming().name.size() >= 2
+        && incoming().name.size() <= 120
+        && incoming().email is string
+        && incoming().email.size() >= 5
+        && incoming().email.size() <= 160
+        && incoming().subject is string
+        && incoming().subject.size() >= 2
+        && incoming().subject.size() <= 200
+        && incoming().message is string
+        && incoming().message.size() >= 5
+        && incoming().message.size() <= 3000
+        && incoming().status == 'new';
+
+      allow read, update, delete: if isAdmin() || isFounder();
+    }
+
+    // Immutable admin audit logs
+    match /auditLogs/{logId} {
+      allow read: if isAdmin() || isFounder();
+      allow create: if (isAdmin() || isFounder())
+        && isValidId(logId)
+        && incoming().actorUid == request.auth.uid
+        && incoming().action is string
+        && incoming().action.size() <= 120
+        && incoming().summary is string
+        && incoming().summary.size() <= 500;
+      allow update, delete: if false;
+    }
+
+    // Assistant KriL daily quota tracking ({uid}_{YYYYMMDD}, max 40/day)
+    match /aiUsage/{usageId} {
+      allow get: if isSignedIn() && (
+        usageId.matches('^' + request.auth.uid + '_\\d{8}$')
+        || isAdmin()
+        || isFounder()
+      );
+      allow list: if isAdmin() || isFounder();
+      allow create, update: if isSignedIn()
+        && isValidId(usageId)
+        && usageId.matches('^' + request.auth.uid + '_\\d{8}$')
+        && incoming().uid == request.auth.uid
+        && incoming().dateKey is string
+        && incoming().dateKey.size() == 8
+        && incoming().count is int
+        && incoming().count >= 0
+        && incoming().count <= 40;
+    }
+
+    // Assistant KriL user feedback
+    match /aiFeedback/{feedbackId} {
+      allow create: if isSignedIn()
+        && isValidId(feedbackId)
+        && incoming().uid == request.auth.uid
+        && incoming().messageId is string
+        && incoming().messageId.size() <= 128
+        && incoming().rating in ['up', 'down']
+        && (!('comment' in incoming()) || (incoming().comment is string && incoming().comment.size() <= 500));
+      allow read, delete: if isAdmin() || isFounder();
+    }
+
+    // Demo seed sentinel & public platform metadata
+    match /meta/{docId} {
+      allow read: if true;
+      allow write: if isAdmin() || isFounder();
+    }
+  }
+}
