@@ -116,3 +116,4 @@ Aucune donnée personnelle (téléphone, CIN, e-mail) n'est envoyée à Gemini.
 - Google Search Console : ajouter la propriété **Préfixe d'URL** `https://votre-projet.pages.dev`, choisir la
   méthode **Fichier HTML**, déposer le fichier `googleXXXX.html` dans `public/`, pousser sur GitHub, vérifier,
   puis soumettre `https://votre-projet.pages.dev/sitemap.xml`.
+
