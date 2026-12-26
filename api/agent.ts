@@ -8,6 +8,7 @@ import {
   classifyPromptIntent,
   detectMessageLanguage,
   resolveAgentScope,
+  type AgentPageContext,
   type AgentScope,
   type DetectedLanguage,
 } from './agent/prompt';
@@ -73,6 +74,7 @@ export interface AgentChatPayload {
   /** Only the signed-in user's own bookings (no phone, no address). */
   myBookings?: AgentMyBooking[];
   signedIn?: boolean;
+  pageContext?: AgentPageContext;
 }
 
 export type AgentSseEvent =
@@ -159,6 +161,23 @@ export function validateAgentChatPayload(raw: unknown):
 
   const language: Language =
     obj.language === 'darija' ? 'darija' : obj.language === 'en' ? 'en' : 'fr';
+  let pageContext: AgentPageContext | undefined;
+  if (obj.pageContext && typeof obj.pageContext === 'object') {
+    const pc = obj.pageContext as Record<string, unknown>;
+    const str = (v: unknown, n: number) =>
+      typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined;
+    pageContext = {
+      view: str(pc.view, 40),
+      openItemId: str(pc.openItemId, 128),
+      openItemTitle: str(pc.openItemTitle, 160),
+      cartTitles: Array.isArray(pc.cartTitles)
+        ? pc.cartTitles
+            .filter((x): x is string => typeof x === 'string')
+            .slice(0, 8)
+            .map((x) => x.slice(0, 120))
+        : undefined,
+    };
+  }
   const selectedCity =
     typeof obj.selectedCity === 'string' ? obj.selectedCity.trim().slice(0, 64) : undefined;
 
@@ -284,6 +303,7 @@ export function validateAgentChatPayload(raw: unknown):
       bookings,
       myBookings,
       signedIn: obj.signedIn === true,
+      ...(pageContext ? { pageContext } : {}),
     },
   };
 }
@@ -1477,6 +1497,13 @@ async function consumeGeminiSseStream(
   return { textEmitted, functionCalls, modelParts };
 }
 
+/** Minimal "thinking" for speed; unknown models fall back to the plain request (see 400 retry). */
+function thinkingConfigFor(model: string): Record<string, unknown> {
+  if (/gemini-2\.5/.test(model)) return { thinkingConfig: { thinkingBudget: 0 } };
+  if (/gemini-3/.test(model)) return { thinkingConfig: { thinkingLevel: 'minimal' } };
+  return {};
+}
+
 export function createAgentChatSseStream(
   payload: AgentChatPayload,
   env: ResolvedApiEnv
@@ -1526,10 +1553,16 @@ export function createAgentChatSseStream(
           new Set([env.geminiModel, env.geminiFallbackModel].filter(Boolean))
         );
 
-        const contents: GeminiContent[] = payload.messages.map((m) => ({
+        // Keep the context window small: last 8 turns, long assistant answers trimmed.
+        const contents: GeminiContent[] = payload.messages.slice(-8).map((m) => ({
           role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: m.text }],
+          parts: [{ text: m.role === 'assistant' ? m.text.slice(0, 600) : m.text }],
         }));
+        const recentUserText = payload.messages
+          .filter((m) => m.role === 'user')
+          .slice(-3, -1)
+          .map((m) => m.text)
+          .join(' ');
 
         const lastUserMessage =
           payload.messages[payload.messages.length - 1]?.text ?? '';
@@ -1541,6 +1574,8 @@ export function createAgentChatSseStream(
                 selectedCity: payload.selectedCity,
                 lastUserMessage,
                 scope: effectiveScope,
+                recentUserText,
+                pageContext: payload.pageContext,
               }),
             },
           ],
@@ -1551,7 +1586,7 @@ export function createAgentChatSseStream(
         let anyTextEmitted = false;
         let sawQuotaLimit = false;
 
-        for (let round = 0; round < 5; round++) {
+        for (let round = 0; round < 3; round++) {
           let roundTurn: ParsedGeminiTurn | null = null;
           let fallbackUsed = false;
 
@@ -1561,9 +1596,8 @@ export function createAgentChatSseStream(
               candidateModel
             )}:streamGenerateContent?alt=sse`;
 
-            let upstream: Response;
-            try {
-              upstream = await fetch(endpoint, {
+            const callGemini = (withThinking: boolean) =>
+              fetch(endpoint, {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
@@ -1574,11 +1608,20 @@ export function createAgentChatSseStream(
                   contents,
                   tools: GEMINI_TOOL_DECLARATIONS,
                   generationConfig: {
-                    temperature: 0.35,
-                    maxOutputTokens: 700,
+                    temperature: 0.3,
+                    maxOutputTokens: 500,
+                    ...(withThinking ? thinkingConfigFor(candidateModel) : {}),
                   },
                 }),
               });
+
+            let upstream: Response;
+            try {
+              upstream = await callGemini(true);
+              // Some models reject the thinking options: retry once without them.
+              if (upstream.status === 400) {
+                upstream = await callGemini(false);
+              }
             } catch {
               continue;
             }
