@@ -302,7 +302,7 @@ describe('Agent Prompt, Scope, Knowledge Base & 20 Scripted Multilingual Tests',
     expect(privacyHits[0]?.answerDarija).toContain('Gemini');
   });
 
-  it('includes ~80 Darija glossary entries and 12 few-shot examples in system prompt', () => {
+  it('keeps ~80 Darija glossary entries and 12 few-shot examples available, with a compact system prompt', () => {
     expect(DARIJA_GLOSSARY.length).toBeGreaterThanOrEqual(75);
     expect(AGENT_FEW_SHOT_EXAMPLES.length).toBe(12);
 
@@ -315,7 +315,7 @@ describe('Agent Prompt, Scope, Knowledge Base & 20 Scripted Multilingual Tests',
     expect(krilPrompt).toContain('Moroccan Darija in Latin script');
     expect(krilPrompt).toContain('ferma');
     expect(krilPrompt).toContain('hawt-parleur');
-    expect(krilPrompt).toContain('[fs-12 | fr | refusal]');
+    expect(krilPrompt).toContain('EXAMPLES (MIRROR TONE & SCRIPT)');
 
     const generalPrompt = buildSystemInstruction({
       uiLanguage: 'darija',
