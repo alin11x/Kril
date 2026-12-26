@@ -3815,6 +3815,16 @@ export default function App() {
           equipment={publicEquipment}
           bookings={bookings}
           selectedCity={selectedCity}
+          pageContext={{
+            view: activeView,
+            openItemId: selectedItemId ?? undefined,
+            openItemTitle: selectedItemId
+              ? publicEquipment.find((e) => e.id === selectedItemId)?.title
+              : undefined,
+            cartTitles: cart
+              .map((c) => publicEquipment.find((e) => e.id === c.equipmentId)?.title)
+              .filter((x): x is string => Boolean(x)),
+          }}
           userProfile={userProfile}
           isFirebaseConfigured={isFirebaseConfigured}
           firestoreReady={firestoreReady}
