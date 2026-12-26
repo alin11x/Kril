@@ -1,4 +1,8 @@
-import { formatKnowledgeBaseForPrompt } from '../../src/data/knowledgeBase';
+import {
+  KRIL_KNOWLEDGE_BASE,
+  searchKnowledgeBase,
+  type KnowledgeBaseEntry,
+} from '../../src/data/knowledgeBase';
 import type { Language } from '../../src/types';
 
 export type AgentScope = 'kril' | 'general';
@@ -635,6 +639,56 @@ export interface SystemInstructionContext {
   selectedCity?: string;
   lastUserMessage: string;
   scope: AgentScope;
+  /** Last few user messages joined, used to resolve follow-ups ("et le prix ?"). */
+  recentUserText?: string;
+  pageContext?: AgentPageContext;
+}
+
+export interface AgentPageContext {
+  view?: string;
+  openItemId?: string;
+  openItemTitle?: string;
+  cartTitles?: string[];
+}
+
+const DEFAULT_KB_IDS = ['how_to_rent', 'caution'];
+
+/** Only the knowledge-base entries relevant to the conversation, in the answer language. */
+export function formatRelevantKnowledge(
+  query: string,
+  lang: DetectedLanguage,
+  max = 4
+): string {
+  let entries: KnowledgeBaseEntry[] = searchKnowledgeBase(query, max);
+  if (entries.length === 0) {
+    entries = KRIL_KNOWLEDGE_BASE.filter((e) => DEFAULT_KB_IDS.includes(e.id)).slice(0, 2);
+  }
+  return entries
+    .map((e) => {
+      const answer =
+        lang === 'darija_ar' || lang === 'ar_msa'
+          ? e.answerDarija
+          : lang === 'darija_lat'
+            ? e.answerDarijaLat
+            : lang === 'en'
+              ? e.answerEn
+              : e.answerFr;
+      return `- ${e.topic}: ${answer}`;
+    })
+    .join('\n');
+}
+
+function formatPageContext(ctx?: AgentPageContext): string {
+  if (!ctx) return '';
+  const lines: string[] = [];
+  if (ctx.openItemTitle) {
+    lines.push(`The user is currently viewing the listing "${ctx.openItemTitle}"${ctx.openItemId ? ` (id ${ctx.openItemId})` : ''}. "this", "it", "ce matériel", "had chi" refer to it.`);
+  }
+  if (ctx.cartTitles && ctx.cartTitles.length > 0) {
+    lines.push(`Items already in the user's cart: ${ctx.cartTitles.slice(0, 8).join(', ')}.`);
+  }
+  if (ctx.view) lines.push(`Current page: ${ctx.view}.`);
+  return lines.length ? ['', '=== CURRENT CONTEXT ===', ...lines].join('\n') : '';
 }
 
 export function buildSystemInstruction(ctx: SystemInstructionContext): string {
@@ -673,13 +727,21 @@ export function buildSystemInstruction(ctx: SystemInstructionContext): string {
       ? `Active UI city filter: ${ctx.selectedCity} (use as preference if the user did not specify another city).`
       : 'No forced UI city filter.';
 
-  const glossaryBlock = DARIJA_GLOSSARY.map(
-    (g) => `• ${g.darijaAr} | ${g.darijaLat} => ${g.meaning}`
-  ).join('\n');
+  const isDarija = detectedLang === 'darija_ar' || detectedLang === 'darija_lat';
+  const glossaryBlock = isDarija
+    ? DARIJA_GLOSSARY.map((g) => `• ${g.darijaAr} | ${g.darijaLat} => ${g.meaning}`).join('\n')
+    : '';
 
-  const fewShotBlock = AGENT_FEW_SHOT_EXAMPLES.map(
-    (ex) => `[${ex.id} | ${ex.language} | ${ex.intent}]\nUser: ${ex.user}\nAssistant: ${ex.assistant}`
-  ).join('\n\n');
+  const sameLangShots = AGENT_FEW_SHOT_EXAMPLES.filter((ex) => ex.language === detectedLang);
+  const shots = (sameLangShots.length > 0
+    ? sameLangShots
+    : AGENT_FEW_SHOT_EXAMPLES.filter((ex) => ex.language === 'fr')
+  ).slice(0, 2);
+  const fewShotBlock = shots
+    .map((ex) => `User: ${ex.user}\nAssistant: ${ex.assistant}`)
+    .join('\n\n');
+
+  const knowledgeQuery = `${ctx.recentUserText ?? ''} ${ctx.lastUserMessage}`.trim();
 
   return [
     'You are Assistant KriL, the official concierge of KriL ("Li 3andek ynf3 ghirek"), a Moroccan peer-to-peer equipment rental marketplace priced in MAD.',
@@ -703,13 +765,15 @@ export function buildSystemInstruction(ctx: SystemInstructionContext): string {
     '- To help an owner publish, call draft_listing, then write title, description and specs in French and Darija using the suggested price; tell them to review before publishing. Never put phone numbers or addresses in listings.',
     cityHint,
     '',
-    '=== OFFICIAL KRIL KNOWLEDGE BASE (GROUND TRUTH) ===',
-    formatKnowledgeBaseForPrompt(),
+    '=== STYLE (SPEED MATTERS) ===',
+    'Be brief: at most 3 short sentences (about 60 words) unless the user asks for details. No long intros, no repeating the question. Use the conversation history to resolve follow-ups ("et le prix ?", "w ila 3 ayyam?", "had chi") without asking again what the item is. Ask at most one short clarifying question, only if essential.',
+    formatPageContext(ctx.pageContext),
     '',
-    '=== MOROCCAN DARIJA & ARABIZI GLOSSARY ===',
-    glossaryBlock,
+    '=== KRIL KNOWLEDGE (GROUND TRUTH, RELEVANT EXTRACT; call explain_policy for anything else) ===',
+    formatRelevantKnowledge(knowledgeQuery, detectedLang),
+    ...(glossaryBlock ? ['', '=== DARIJA GLOSSARY ===', glossaryBlock] : []),
     '',
-    '=== FEW-SHOT EXAMPLES (MIRROR TONE, SCRIPT & SCOPE) ===',
+    '=== EXAMPLES (MIRROR TONE & SCRIPT) ===',
     fewShotBlock,
   ].join('\n');
 }
