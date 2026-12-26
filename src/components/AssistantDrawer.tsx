@@ -99,6 +99,13 @@ interface AssistantDrawerProps {
   onSelectItem: (item: EquipmentItem) => void;
   onQuickAdd: (item: EquipmentItem) => void;
   onNavigate?: (view: string) => void;
+  /** What the user is looking at, so the agent understands "this item" / "my cart". */
+  pageContext?: {
+    view?: string;
+    openItemId?: string;
+    openItemTitle?: string;
+    cartTitles?: string[];
+  };
 }
 
 function readLocalDailyUsage(key: string): number {
@@ -189,6 +196,7 @@ export function AssistantDrawer({
   equipment,
   bookings,
   selectedCity,
+  pageContext,
   userProfile,
   isFirebaseConfigured,
   firestoreReady,
@@ -329,7 +337,7 @@ export function AssistantDrawer({
       };
 
       const conversationForApi = [...messages, userMsg]
-        .slice(-12)
+        .slice(-8)
         .map((m) => ({ role: m.role, text: m.text }));
 
       setMessages((prev) => [...prev, userMsg, assistantPlaceholder]);
@@ -340,7 +348,7 @@ export function AssistantDrawer({
       abortRef.current = controller;
 
       try {
-        const catalogPayload = equipment.slice(0, 100).map((item) => ({
+        const catalogPayload = equipment.slice(0, 80).map((item) => ({
           id: item.id,
           title: item.title,
           titleDarija: item.titleDarija,
@@ -355,8 +363,8 @@ export function AssistantDrawer({
           averageRating: item.averageRating,
           reviewCount: item.reviewCount,
           isPaused: item.isPaused,
-          description: (item.description ?? '').slice(0, 240),
-          specs: (item.specs ?? []).slice(0, 5),
+          description: (item.description ?? '').slice(0, 120),
+          specs: (item.specs ?? []).slice(0, 3),
         }));
 
         const myBookingsPayload = userProfile
@@ -376,7 +384,10 @@ export function AssistantDrawer({
               }))
           : [];
 
-        const bookingsPayload = bookings.slice(0, 120).map((b) => ({
+        const bookingsPayload = bookings
+          .filter((b) => b.status !== 'Terminée' && b.status !== 'Annulée' && b.status !== 'Refusée')
+          .slice(0, 80)
+          .map((b) => ({
           id: b.id,
           startDate: b.startDate,
           endDate: b.endDate,
@@ -401,6 +412,7 @@ export function AssistantDrawer({
             bookings: bookingsPayload,
             signedIn: Boolean(userProfile),
             myBookings: myBookingsPayload,
+            ...(pageContext ? { pageContext } : {}),
           }),
         });
 
