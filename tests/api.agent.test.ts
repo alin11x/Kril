@@ -117,7 +117,7 @@ describe('Phase 4 — Assistant KriL (/api/agent/chat)', () => {
     expect(json.error).toBe('MESSAGES_REQUIRED');
   });
 
-  it('streams search_fallback SSE with MAD quote and offline reason when GEMINI_API_KEY is unset', async () => {
+  it('answers clear catalog searches instantly (no LLM) with a MAD quote', async () => {
     const res = await apiApp.request(
       '/api/agent/chat',
       {
@@ -147,8 +147,7 @@ describe('Phase 4 — Assistant KriL (/api/agent/chat)', () => {
       .join('');
     const done = events.find((e) => e.type === 'done');
 
-    expect(meta?.mode).toBe('search_fallback');
-    expect(meta?.fallbackReason).toBe('offline');
+    expect(meta?.model).toBe('instant');
     expect(Array.isArray(tool?.items)).toBe(true);
     expect((tool?.items as Array<{ id: string }>)[0]?.id).toBe('eq-sony-a7');
     expect((tool?.quote as { discountPercent: number })?.discountPercent).toBe(10);
@@ -170,7 +169,7 @@ describe('Phase 4 — Assistant KriL (/api/agent/chat)', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           language: 'darija',
-          messages: [{ role: 'user', text: 'كيفاش كتخدم الضمانة؟' }],
+          messages: [{ role: 'user', text: 'كيفاش كتخدم الضمانة؟ بغيت نفهم مزيان واش كتتردّ ليا كاملة ولا كيتنقص منها شي حاجة فاش نرجع المعدات للمالك' }],
           catalog: SAMPLE_CATALOG,
           bookings: [],
         }),
@@ -247,7 +246,7 @@ describe('Phase 4 — Assistant KriL (/api/agent/chat)', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           language: 'fr',
-          messages: [{ role: 'user', text: 'Un perforateur à Rabat ?' }],
+          messages: [{ role: 'user', text: 'Un perforateur à Rabat ? Je voudrais savoir combien il coûte par jour et s\'il est disponible ce week-end svp merci' }],
           catalog: SAMPLE_CATALOG,
           bookings: [],
         }),
