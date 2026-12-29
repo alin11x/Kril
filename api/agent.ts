@@ -1239,24 +1239,39 @@ export function buildSearchFallbackReply(
     );
 
   let items: AgentCatalogItem[] = [];
+  let cityRelaxed = false;
+  let onlyUnavailable = false;
+  const wantedCity =
+    matchedCity ??
+    (payload.selectedCity && payload.selectedCity !== 'ALL' ? payload.selectedCity : undefined);
   if (queryTokens.length > 0 || matchedCity || priceMatch) {
     items = searchCatalogForAgent(payload.catalog, {
       query: queryTokens.join(' '),
-      city:
-        matchedCity ??
-        (payload.selectedCity && payload.selectedCity !== 'ALL'
-          ? payload.selectedCity
-          : undefined),
+      city: wantedCity,
       maxDailyPriceMad: priceMatch ? Number(priceMatch[1]) : undefined,
       availableOnly: true,
     });
   }
 
+  // Same item exists in that city but is already booked: say so instead of showing unrelated gear.
   if (items.length === 0 && queryTokens.length > 0) {
+    const booked = searchCatalogForAgent(payload.catalog, {
+      query: queryTokens.join(' '),
+      city: wantedCity,
+      availableOnly: false,
+    });
+    if (booked.length > 0) {
+      items = booked;
+      onlyUnavailable = true;
+    }
+  }
+
+  if (items.length === 0 && queryTokens.length > 0 && wantedCity) {
     items = searchCatalogForAgent(payload.catalog, {
       query: queryTokens.join(' '),
       availableOnly: true,
     });
+    cityRelaxed = items.length > 0;
   }
 
   let quote:
@@ -1271,7 +1286,7 @@ export function buildSearchFallbackReply(
       }
     | undefined;
 
-  if (items.length > 0 && requestedDays) {
+  if (items.length > 0 && requestedDays && !onlyUnavailable) {
     const top = items[0];
     const calc = calculateBookingPricing(
       [
@@ -1333,7 +1348,53 @@ export function buildSearchFallbackReply(
       }
     }
 
-    const introOutro = {
+    const introOutro = (onlyUnavailable
+      ? {
+          darija_ar: {
+            intro: 'هاد المعدات كاينة ولكن محجوزة دابا:',
+            outro: 'جرب تواريخ أخرى ولا مدينة أخرى، ولا قول ليا نقلب ليك على شي بديل.',
+          },
+          ar_msa: {
+            intro: 'هذه المعدات موجودة لكنها محجوزة حالياً:',
+            outro: 'جرّب تواريخ أخرى أو مدينة أخرى، أو اطلب مني بديلاً.',
+          },
+          darija_lat: {
+            intro: 'Had l-matériel kayn walakin déjà réservé daba:',
+            outro: 'Jreb dates okhra wla mdina okhra, wla 9olli n9elleb lik 3la chi badil.',
+          },
+          en: {
+            intro: 'This gear exists but is already booked right now:',
+            outro: 'Try other dates or another city, or ask me for an alternative.',
+          },
+          fr: {
+            intro: 'Ce matériel existe mais il est déjà réservé en ce moment :',
+            outro: 'Essayez d’autres dates ou une autre ville, ou demandez-moi une alternative.',
+          },
+        }
+      : cityRelaxed
+        ? {
+            darija_ar: {
+              intro: `ما لقيت والو فـ ${wantedCity} دابا، ولكن هادو متوفرين فمدن أخرى:`,
+              outro: 'كليكي على البطاقة باش تشوف التفاصيل.',
+            },
+            ar_msa: {
+              intro: `لا يوجد شيء متاح في ${wantedCity} حالياً، لكن هذه الخيارات في مدن أخرى:`,
+              outro: 'اضغط على البطاقة لعرض التفاصيل.',
+            },
+            darija_lat: {
+              intro: `Ma lqit walo f ${wantedCity} daba, walakin hado kaynin f mdon okhra:`,
+              outro: 'Cliki 3la la fiche bach tchouf tafasil.',
+            },
+            en: {
+              intro: `Nothing available in ${wantedCity} right now, but these are in other cities:`,
+              outro: 'Click a card to see the details.',
+            },
+            fr: {
+              intro: `Rien de disponible à ${wantedCity} pour le moment, mais voici des options dans d’autres villes :`,
+              outro: 'Cliquez sur une fiche pour voir les détails.',
+            },
+          }
+        : {
       darija_ar: {
         intro: 'لقيت ليك هاد المعدات المتوفرة فـ KriL:',
         outro: 'تقدر تكليكي لتحت باش تشوف الإعلان ولا تزيدو للطلب.',
@@ -1354,7 +1415,7 @@ export function buildSearchFallbackReply(
         intro: 'Voici les équipements disponibles qui correspondent à votre recherche :',
         outro: "Cliquez sur une fiche ci-dessous pour vérifier le calendrier ou l'ajouter à votre demande.",
       },
-    }[lang];
+    })[lang];
 
     return {
       items: items.slice(0, 4),
@@ -1407,6 +1468,47 @@ export function buildSearchFallbackReply(
       .slice(0, 3),
     text: defaultWelcome[lang],
   };
+}
+
+/**
+ * Answers the common cases without calling the LLM (instant, free, no quota):
+ * refusals, clear catalog searches ("kamira Tétouan") and short FAQ questions.
+ * Returns null when Gemini is needed (follow-ups, open questions, general scope chat).
+ */
+export function buildInstantReply(
+  payload: AgentChatPayload,
+  scope: AgentScope
+): { items: AgentCatalogItem[]; quote?: ReturnType<typeof buildSearchFallbackReply>['quote']; text: string } | null {
+  const last = payload.messages[payload.messages.length - 1]?.text ?? '';
+  const words = last.trim().split(/\s+/).filter(Boolean).length;
+  if (words === 0 || words > 14) return null;
+
+  const intent = classifyPromptIntent(last);
+  if (intent === 'refusal') {
+    return buildSearchFallbackReply(payload, scope);
+  }
+  if (intent === 'kril_catalog') {
+    // Only answer instantly when the message names something present in the catalog
+    // (title/category/city). Vague follow-ups ("et le prix ?") go to the LLM.
+    const norm = (v: string) =>
+      v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const hay = norm(
+      payload.catalog.map((c) => `${c.title} ${c.titleDarija ?? ''} ${c.category} ${c.city}`).join(' ')
+    );
+    const named = norm(last)
+      .split(/[^a-z0-9\u0600-\u06ff]+/)
+      .some((t) => t.length >= 4 && hay.includes(t));
+    if (!named || payload.messages.length > 1) return null;
+    const reply = buildSearchFallbackReply(payload, scope);
+    return reply.items.length > 0 ? reply : null;
+  }
+  if (intent === 'kril_policy' && searchKnowledgeBase(last, 1).length > 0) {
+    return buildSearchFallbackReply(payload, scope);
+  }
+  if (intent === 'general_knowledge' && scope === 'kril') {
+    return buildSearchFallbackReply(payload, scope);
+  }
+  return null;
 }
 
 function encodeSseEvent(event: AgentSseEvent): Uint8Array {
@@ -1543,6 +1645,25 @@ export function createAgentChatSseStream(
       };
 
       try {
+        const instant = buildInstantReply(payload, effectiveScope);
+        if (instant) {
+          send({ type: 'meta', mode: 'gemini', model: 'instant' });
+          if (instant.items.length > 0 || instant.quote) {
+            send({
+              type: 'tool',
+              tool: 'search_catalog',
+              items: instant.items,
+              ...(instant.quote ? { quote: instant.quote } : {}),
+            });
+          }
+          for (let i = 0; i < instant.text.length; i += 48) {
+            send({ type: 'delta', text: instant.text.slice(i, i + 48) });
+          }
+          send({ type: 'done' });
+          controller.close();
+          return;
+        }
+
         if (!env.geminiApiKey) {
           streamFallback('offline');
           controller.close();
@@ -1596,8 +1717,12 @@ export function createAgentChatSseStream(
               candidateModel
             )}:streamGenerateContent?alt=sse`;
 
-            const callGemini = (withThinking: boolean) =>
-              fetch(endpoint, {
+            const callGemini = (withThinking: boolean) => {
+              // Never wait more than 8 s for the model to start answering: try the next model / fallback.
+              const abort = new AbortController();
+              const timer = setTimeout(() => abort.abort(), 8000);
+              return fetch(endpoint, {
+                signal: abort.signal,
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
@@ -1613,7 +1738,8 @@ export function createAgentChatSseStream(
                     ...(withThinking ? thinkingConfigFor(candidateModel) : {}),
                   },
                 }),
-              });
+              }).finally(() => clearTimeout(timer));
+            };
 
             let upstream: Response;
             try {
